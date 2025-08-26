@@ -452,3 +452,23 @@ class Conv_Autoencoder(nn.Module):
     def calculate_loss(self,output,target):
         """calculate MSE loss for the autoencoder"""
         return F.mse_loss(output,target)
+
+
+class Sparse_Autoencoder_Fixed(Sparse_Autoencoder):
+    """
+    Solve the problem of accessing the encoded property in the DataParallel mode
+    """
+    def sparse_loss(self, y_pred, y_true, encoded=None):
+        """
+        Accept encoded as a parameter
+        """
+        if encoded is None:
+            # Singe GPU：Manual calculation
+            encoded = self.activation(self.encoder(y_true))
+        
+        mse_loss = nn.functional.mse_loss(y_pred, y_true)
+        mean_activation = torch.mean(encoded, dim=0)
+        kl = self.sparsity_level * torch.log(self.sparsity_level / (mean_activation + 1e-10)) + \
+             (1 - self.sparsity_level) * torch.log((1 - self.sparsity_level) / (1 - mean_activation + 1e-10))
+        kl_div = torch.sum(kl)
+        return mse_loss + self.lambda_sparse * kl_div
