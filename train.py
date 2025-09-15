@@ -3,7 +3,7 @@ import torch
 import torch.optim as optim
 import numpy as np
 import torch.nn.functional as F
-
+from model import VGG19FeatureExtractor 
 def train_model(model, loader, loss_fn, optimizer, epochs, device):
     model.to(device)
     model.train()
@@ -68,3 +68,65 @@ def vqemaautoencoder_train(model, training_loader, data_variance, num_training_u
 
     torch.save(model.state_dict(), "vqema_autoencoder.pth")
     return train_res_recon_error, train_res_perplexity
+
+
+def raise_perceptual_loss_train(model, train_loader, val_loader, epochs, device, checkpoint_path="./model_checkpoint.pt"):
+    vgg_model = VGG19FeatureExtractor()
+    for param in vgg_model.parameters():
+        param.requires_grad = False
+    vgg_model.eval()
+    vgg_model.to(device)
+    
+    def perceptual_loss(y_true, y_pred):
+        with torch.no_grad():
+            y_true_features = vgg_model(y_true)
+        y_pred_features = vgg_model(y_pred)
+        return F.mse_loss(y_pred_features, y_true_features)
+    
+    optimizer = optim.Adam(model.parameters(), lr=1e-3)
+    criterion = perceptual_loss
+    
+    best_val_loss = float('inf')
+    patience = 5
+    counter = 0
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.5, patience=3, min_lr=1e-4)
+    
+    model.to(device)
+    
+    for epoch in range(epochs):
+        model.train()
+        train_loss = 0
+        for batch_x, _ in train_loader:
+            batch_x = batch_x.to(device)
+            optimizer.zero_grad()
+            outputs = model(batch_x)
+            loss = criterion(batch_x, outputs)
+            loss.backward()
+            optimizer.step()
+            train_loss += loss.item() * batch_x.size(0)
+        train_loss /= len(train_loader.dataset)
+        
+        model.eval()
+        val_loss = 0
+        with torch.no_grad():
+            for batch_x, _ in val_loader:
+                batch_x = batch_x.to(device)
+                outputs = model(batch_x)
+                loss = criterion(batch_x, outputs)
+                val_loss += loss.item() * batch_x.size(0)
+        val_loss /= len(val_loader.dataset)
+        
+        print(f"Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+        scheduler.step(val_loss)
+        
+        if val_loss < best_val_loss:
+            torch.save(model.state_dict(), checkpoint_path)
+            best_val_loss = val_loss
+            counter = 0
+        else:
+            counter += 1
+            if counter >= patience:
+                model.load_state_dict(torch.load(checkpoint_path))
+                break
+    
+    return model

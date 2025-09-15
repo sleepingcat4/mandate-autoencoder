@@ -452,3 +452,69 @@ class Conv_Autoencoder(nn.Module):
     def calculate_loss(self,output,target):
         """calculate MSE loss for the autoencoder"""
         return F.mse_loss(output,target)
+    
+class VGG19FeatureExtractor(nn.Module):
+    def __init__(self):
+        super().__init__()
+        vgg19 = models.vgg19(weights=models.VGG19_Weights.IMAGENET1K_V1).features
+        for param in vgg19.parameters():
+            param.requires_grad = False
+        self.features = nn.Sequential(*list(vgg19.children())[:35])
+
+    def forward(self, x):
+        return self.features(x)
+
+
+class raise_Autoencoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        # Encoder
+        self.enc1 = nn.Conv2d(3, 32, 3, padding=1)
+        self.enc2 = nn.Conv2d(32, 64, 3, padding=1)
+        self.enc3 = nn.Conv2d(64, 128, 3, padding=1)
+        self.pool = nn.MaxPool2d(2, stride=2)
+
+        # Decoder
+        self.dec4 = nn.Conv2d(128, 128, 3, padding=1)
+        self.upsample1 = nn.Upsample(scale_factor=2, mode='nearest')
+
+        self.dec5 = nn.Conv2d(128+128, 64, 3, padding=1)
+        self.dec5_conv = nn.Conv2d(64, 64, 3, padding=1)
+        self.upsample2 = nn.Upsample(scale_factor=2, mode='nearest')
+
+        self.dec6 = nn.Conv2d(64+64, 32, 3, padding=1)
+        self.dec6_conv = nn.Conv2d(32, 32, 3, padding=1)
+        self.upsample3 = nn.Upsample(scale_factor=2, mode='nearest')
+
+        self.out_conv = nn.Conv2d(32+32, 3, 3, padding=1)
+        self.dropout = nn.Dropout(0.3)
+
+    def forward(self, x):
+        x1 = F.relu(self.enc1(x))
+        x1_p = self.pool(x1)
+
+        x2 = F.relu(self.enc2(x1_p))
+        x2_p = self.pool(x2)
+
+        x3 = F.relu(self.enc3(x2_p))
+        encoded = self.pool(x3)
+
+        x4 = F.relu(self.dec4(encoded))
+        x4_up = self.upsample1(x4)
+        x4_cat = torch.cat([x4_up, x3], dim=1)
+
+        x5 = F.relu(self.dec5(x4_cat))
+        x5_up = self.upsample2(x5)
+        x5_conv = F.relu(self.dec5_conv(x5_up))
+        x5_cat = torch.cat([x5_conv, x2], dim=1)
+
+        x6 = F.relu(self.dec6(x5_cat))
+        x6_up = self.upsample3(x6)
+        x6_conv = F.relu(self.dec6_conv(x6_up))
+        x6_cat = torch.cat([x6_conv, x1], dim=1)
+        x6_cat = self.dropout(x6_cat)
+
+        decoded = torch.sigmoid(self.out_conv(x6_cat))
+        return decoded
+
+autoencoder = raise_Autoencoder()

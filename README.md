@@ -127,6 +127,38 @@ model = load_model(model_class, model_path, device, **model_kwargs)
 infer_and_visualize(model, loader, device)
 ````
 
+
+Perceptual Autoencoder Usage
+
+The perceptual autoencoder uses VGG19 features to calculate loss, which often results in better visual quality reconstructions.
+
+```python
+from model import raise_Autoencoder, VGG19FeatureExtractor
+from dataset import get_cifar10_raw_data
+from train import raise_perceptual_loss_train
+from inference import evaluate_perceptual_autoencoder, visualize_perceptual_reconstructions
+import torch
+from inference import export_model_to_json,set_random_seed
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+set_random_seed(143)
+# Load CIFAR10 dataset without normalization
+train_loader, test_loader = get_cifar10_raw_data(batch_size=64)
+
+# Initialize model
+model = raise_Autoencoder()
+
+# Train with perceptual loss
+model = raise_perceptual_loss_train(model, train_loader, test_loader, epochs=5, device=device)
+
+# Evaluate
+mae, psnr, ssim = evaluate_perceptual_autoencoder(model, test_loader, device)
+
+# Visualize results
+visualize_perceptual_reconstructions(model, test_loader, device)
+
+export_model_to_json(model, "autoencoder.json")
+````
 #### Trained model
 We also provide our trained models in the model folder called **autoencoder.pth** and sparse_autoencoder.pth
 
